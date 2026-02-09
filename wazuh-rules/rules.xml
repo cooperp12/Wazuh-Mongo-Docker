@@ -1,0 +1,263 @@
+<!--
+  unifi_rules.xml
+  Rules for UniFi NDJSON exports in Wazuh.
+
+  Key fixes:
+  - DO NOT use <field name="action"> ... </field> (static) -> use <match> on raw JSON instead
+  - DO NOT use legacy <field name="srcip"> ... </field> (static) -> legacy rules removed
+
+  Alerting strategy (your request):
+  - Base recognizers + classifiers: level 0 (no alert noise; used for chaining)
+  - Detection rules: level >= 3
+  - More critical detections: higher levels (blocked, high-risk, threat/IPS)
+-->
+
+<group name="unifi,unifi_ndjson,">
+
+  <!-- ========================================================= -->
+  <!-- Base recognizers (NO ALERTS; used for chaining)            -->
+  <!-- ========================================================= -->
+
+  <!-- Root fields -->
+  <rule id="121410" level="0">
+    <decoded_as>json</decoded_as>
+    <field name="unifi_db" type="pcre2">.+</field>
+    <field name="unifi_collection" type="pcre2">.+</field>
+    <description>UniFi NDJSON base (root)</description>
+    <group>unifi,unifi_ndjson,unifi_base,</group>
+  </rule>
+
+  <!-- data.* wrapper -->
+  <rule id="121412" level="0">
+    <decoded_as>json</decoded_as>
+    <field name="data.unifi_db" type="pcre2">.+</field>
+    <field name="data.unifi_collection" type="pcre2">.+</field>
+    <description>UniFi NDJSON base (data.*)</description>
+    <group>unifi,unifi_ndjson,unifi_base,</group>
+  </rule>
+
+  <!-- data.data.* wrapper -->
+  <rule id="121414" level="0">
+    <decoded_as>json</decoded_as>
+    <field name="data.data.unifi_db" type="pcre2">.+</field>
+    <field name="data.data.unifi_collection" type="pcre2">.+</field>
+    <description>UniFi NDJSON base (data.data.*)</description>
+    <group>unifi,unifi_ndjson,unifi_base,</group>
+  </rule>
+
+  <!-- ========================================================= -->
+  <!-- Collection classifiers (NO ALERTS; used for chaining)      -->
+  <!-- ========================================================= -->
+
+  <!-- traffic_flow -->
+  <rule id="121430" level="0">
+    <if_sid>121410</if_sid>
+    <field name="unifi_collection" type="pcre2">^traffic_flow</field>
+    <description>UniFi traffic_flow (root)</description>
+    <group>unifi,unifi_ndjson,unifi_traffic_flow,</group>
+  </rule>
+
+  <rule id="121431" level="0">
+    <if_sid>121412</if_sid>
+    <field name="data.unifi_collection" type="pcre2">^traffic_flow</field>
+    <description>UniFi traffic_flow (data.*)</description>
+    <group>unifi,unifi_ndjson,unifi_traffic_flow,</group>
+  </rule>
+
+  <rule id="121432" level="0">
+    <if_sid>121414</if_sid>
+    <field name="data.data.unifi_collection" type="pcre2">^traffic_flow</field>
+    <description>UniFi traffic_flow (data.data.*)</description>
+    <group>unifi,unifi_ndjson,unifi_traffic_flow,</group>
+  </rule>
+
+  <!-- IPS / threat -->
+  <rule id="121435" level="0">
+    <if_sid>121410</if_sid>
+    <field name="unifi_collection" type="pcre2">^(ipsalert|threat_log_view)$</field>
+    <description>UniFi threat/IPS (root)</description>
+    <group>unifi,unifi_ndjson,unifi_threat,</group>
+  </rule>
+
+  <rule id="121436" level="0">
+    <if_sid>121412</if_sid>
+    <field name="data.unifi_collection" type="pcre2">^(ipsalert|threat_log_view)$</field>
+    <description>UniFi threat/IPS (data.*)</description>
+    <group>unifi,unifi_ndjson,unifi_threat,</group>
+  </rule>
+
+  <rule id="121437" level="0">
+    <if_sid>121414</if_sid>
+    <field name="data.data.unifi_collection" type="pcre2">^(ipsalert|threat_log_view)$</field>
+    <description>UniFi threat/IPS (data.data.*)</description>
+    <group>unifi,unifi_ndjson,unifi_threat,</group>
+  </rule>
+
+  <!-- admin / event / system -->
+  <rule id="121438" level="0">
+    <if_sid>121410</if_sid>
+    <field name="unifi_collection" type="pcre2">^(admin_activity_log|event|systemevent|trigger_log)$</field>
+    <description>UniFi events/admin/system (root)</description>
+    <group>unifi,unifi_ndjson,unifi_events,</group>
+  </rule>
+
+  <rule id="121439" level="0">
+    <if_sid>121412</if_sid>
+    <field name="data.unifi_collection" type="pcre2">^(admin_activity_log|event|systemevent|trigger_log)$</field>
+    <description>UniFi events/admin/system (data.*)</description>
+    <group>unifi,unifi_ndjson,unifi_events,</group>
+  </rule>
+
+  <rule id="121440" level="0">
+    <if_sid>121414</if_sid>
+    <field name="data.data.unifi_collection" type="pcre2">^(admin_activity_log|event|systemevent|trigger_log)$</field>
+    <description>UniFi events/admin/system (data.data.*)</description>
+    <group>unifi,unifi_ndjson,unifi_events,</group>
+  </rule>
+
+  <!-- ========================================================= -->
+  <!-- BLOCKED TRAFFIC detections (ALERTS)                         -->
+  <!-- action==2 enforced via <match> (NOT <field name="action">) -->
+  <!-- ========================================================= -->
+
+  <!-- Root: dash fields (ports present) -->
+  <rule id="121520" level="7">
+    <if_group>unifi_traffic_flow</if_group>
+    <field name="policies-blocking" type="pcre2">(?i)^(true|1)$</field>
+    <match type="pcre2">"action"\s*:\s*"?2"?</match>
+
+    <field name="source-ip" type="pcre2">.+</field>
+    <field name="destination-ip" type="pcre2">.+</field>
+    <field name="source-port" type="pcre2">.+</field>
+    <field name="destination-port" type="pcre2">.+</field>
+
+    <description>UniFi BLOCK: src=$(source-ip):$(source-port) -> dst=$(destination-ip):$(destination-port)</description>
+    <group>unifi,unifi_ndjson,unifi_firewall,blocked,</group>
+  </rule>
+
+  <!-- Root: dash fields (no ports e.g. ICMP) -->
+  <rule id="121521" level="7">
+    <if_group>unifi_traffic_flow</if_group>
+    <field name="policies-blocking" type="pcre2">(?i)^(true|1)$</field>
+    <match type="pcre2">"action"\s*:\s*"?2"?</match>
+
+    <field name="source-ip" type="pcre2">.+</field>
+    <field name="destination-ip" type="pcre2">.+</field>
+
+    <description>UniFi BLOCK: src=$(source-ip) -> dst=$(destination-ip)</description>
+    <group>unifi,unifi_ndjson,unifi_firewall,blocked,</group>
+  </rule>
+
+  <!-- Root: underscore fields -->
+  <rule id="121522" level="7">
+    <if_group>unifi_traffic_flow</if_group>
+    <field name="policies_blocking" type="pcre2">(?i)^(true|1)$</field>
+    <match type="pcre2">"action"\s*:\s*"?2"?</match>
+
+    <field name="source_ip" type="pcre2">.+</field>
+    <field name="destination_ip" type="pcre2">.+</field>
+
+    <description>UniFi BLOCK: src=$(source_ip):$(source_port) -> dst=$(destination_ip):$(destination_port)</description>
+    <group>unifi,unifi_ndjson,unifi_firewall,blocked,</group>
+  </rule>
+
+  <!-- Root: nested fields (policies[] object style) -->
+  <rule id="121523" level="7">
+    <if_group>unifi_traffic_flow</if_group>
+    <match type="pcre2">"blocking"\s*:\s*true</match>
+    <match type="pcre2">"action"\s*:\s*"?2"?</match>
+
+    <field name="source.ip" type="pcre2">.+</field>
+    <field name="destination.ip" type="pcre2">.+</field>
+
+    <description>UniFi BLOCK (nested): src=$(source.ip):$(source.port) -> dst=$(destination.ip):$(destination.port)</description>
+    <group>unifi,unifi_ndjson,unifi_firewall,blocked,</group>
+  </rule>
+
+  <!-- Wrapper: data.* -->
+  <rule id="121530" level="7">
+    <if_group>unifi_traffic_flow</if_group>
+    <field name="data.policies-blocking" type="pcre2">(?i)^(true|1)$</field>
+    <match type="pcre2">"action"\s*:\s*"?2"?</match>
+
+    <description>UniFi BLOCK (data.* wrapper)</description>
+    <group>unifi,unifi_ndjson,unifi_firewall,blocked,</group>
+  </rule>
+
+  <!-- Wrapper: data.data.* -->
+  <rule id="121531" level="7">
+    <if_group>unifi_traffic_flow</if_group>
+    <field name="data.data.policies-blocking" type="pcre2">(?i)^(true|1)$</field>
+    <match type="pcre2">"action"\s*:\s*"?2"?</match>
+
+    <description>UniFi BLOCK (data.data.* wrapper)</description>
+    <group>unifi,unifi_ndjson,unifi_firewall,blocked,</group>
+  </rule>
+
+  <!-- ========================================================= -->
+  <!-- Escalations (ALERTS; higher priority)                       -->
+  <!-- ========================================================= -->
+
+  <!-- High risk bump -->
+  <rule id="121540" level="10">
+    <if_group>unifi_firewall</if_group>
+    <match type="pcre2">"risk"\s*:\s*"?([3-5])"?</match>
+    <description>UniFi BLOCK with HIGH risk (risk>=3)</description>
+    <group>unifi,unifi_ndjson,unifi_firewall,blocked,high_risk,</group>
+  </rule>
+
+  <!-- Suspicious destination ports (dash) -->
+  <rule id="121541" level="9">
+    <if_group>unifi_firewall</if_group>
+    <match type="pcre2">"destination-port"\s*:\s*"?((22|23|25|53|80|443|445|3389|5432|6379|8080|8443|9200))"?</match>
+    <description>UniFi BLOCK suspicious destination port (dash)</description>
+    <group>unifi,unifi_ndjson,unifi_firewall,blocked,suspicious_port,</group>
+  </rule>
+
+  <!-- Suspicious destination ports (underscore) -->
+  <rule id="121542" level="9">
+    <if_group>unifi_firewall</if_group>
+    <match type="pcre2">"destination_port"\s*:\s*"?((22|23|25|53|80|443|445|3389|5432|6379|8080|8443|9200))"?</match>
+    <description>UniFi BLOCK suspicious destination port (underscore)</description>
+    <group>unifi,unifi_ndjson,unifi_firewall,blocked,suspicious_port,</group>
+  </rule>
+
+  <!-- ========================================================= -->
+  <!-- Threat / IPS alerts (ALERTS; high priority)                 -->
+  <!-- ========================================================= -->
+
+  <rule id="121600" level="12">
+    <if_group>unifi_threat</if_group>
+    <description>UniFi IPS/Threat event</description>
+    <group>unifi,unifi_ndjson,unifi_threat,alert,</group>
+  </rule>
+
+  <!-- ========================================================= -->
+  <!-- Admin / events (ALERTS; moderate priority)                  -->
+  <!-- ========================================================= -->
+
+  <!-- Admin login event key -->
+  <rule id="121810" level="5">
+    <if_group>unifi_events</if_group>
+    <match type="pcre2">"unifi_collection"\s*:\s*"event"</match>
+    <match type="pcre2">"key"\s*:\s*"EVT_AD_Login"</match>
+    <description>UniFi admin login (EVT_AD_Login)</description>
+    <group>unifi,unifi_ndjson,unifi_admin,auth,</group>
+  </rule>
+
+  <!-- General admin activity -->
+  <rule id="121820" level="4">
+    <if_group>unifi_events</if_group>
+    <match type="pcre2">"unifi_collection"\s*:\s*"admin_activity_log"</match>
+    <description>UniFi admin activity (admin_activity_log)</description>
+    <group>unifi,unifi_ndjson,unifi_admin,</group>
+  </rule>
+
+  <!-- Other event/system activity -->
+  <rule id="121821" level="3">
+    <if_group>unifi_events</if_group>
+    <description>UniFi event/system activity</description>
+    <group>unifi,unifi_ndjson,unifi_events,</group>
+  </rule>
+
+</group>

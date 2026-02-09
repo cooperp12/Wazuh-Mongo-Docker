@@ -1,0 +1,45 @@
+services:
+  emulator:
+    image: tonistiigi/binfmt:latest
+    container_name: binfmt-amd64-unifi-2
+    privileged: true
+    command: --install amd64
+    restart: "no"
+
+  wazuh-agent:
+    image: wazuh/wazuh-agent:4.14.2
+    platform: linux/amd64
+    container_name: wazuh-agent-unifi-snapshots
+    restart: unless-stopped
+
+    # Run as root so the agent can read mounted files and write its state under /var/ossec.
+    user: "0:0"
+
+    depends_on:
+      emulator:
+        condition: service_completed_successfully
+
+    environment:
+      # MUST be unique vs your other agent
+      - WAZUH_AGENT_NAME=cool-bannas-unifi-snapshots
+      - TZ=Australia/Sydney
+
+    volumes:
+      # Agent configuration (read-only)
+      - ./config/ossec.conf:/wazuh-config-mount/etc/ossec.conf:ro
+
+      # Enrollment password (read-only)
+      - ./authd.pass:/var/ossec/etc/authd.pass:ro
+
+      # Snapshot/backfill input folder (read-only)
+      - /home/coope/logs:/unifi-snapshots:ro
+
+      # Keep container timezone aligned with host (recommended)
+      - /etc/localtime:/etc/localtime:ro
+      - /etc/timezone:/etc/timezone:ro
+
+      # Agent state (persistent) - unique volume for this agent
+      - wazuh-agent-state-unifi-snapshots:/var/ossec
+
+volumes:
+  wazuh-agent-state-unifi-snapshots:

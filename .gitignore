@@ -1,0 +1,25 @@
+# Secrets
+.env
+authd.pass
+
+# Runtime logs / loop output
+runs/
+
+# Spool + generated exports (can contain sensitive telemetry)
+inbox/unifi_spool.ndjson
+inbox/output+*.ndjson
+inbox/output+*.wazuh.log
+output+*.json
+to-add+*
+*.meta.json
+
+# Python junk
+__pycache__/
+*.pyc
+.venv/
+.envrc
+
+# OS / editor noise
+.DS_Store
+.idea/
+.vscode/
